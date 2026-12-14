@@ -5,6 +5,13 @@ import {
 } from '@modelcontextprotocol/ext-apps';
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import {
+  getMessages,
+  isLocale,
+  loadLocale,
+  saveLocale,
+  type Locale,
+} from './i18n';
 import { SlashMenu, type SlashMenuHandle } from './SlashMenu';
 import { EMPTY_PREFERENCES } from './slashMenuLogic';
 import type { SlashCommand, SlashMenuPreferences, SlashSource } from './types';
@@ -19,23 +26,13 @@ interface CatalogPayload {
 
 type ClickAction = 'draft' | 'send' | 'attach' | 'copy';
 const MODE_KEY = 'slash-palette.clickMode';
-const MODE_LABELS: Record<ClickAction, string> = {
-  draft: 'Add to draft (Default)',
-  send: 'Send directly',
-  attach: 'Attach to next message',
-  copy: 'Copy to clipboard',
-};
-const ENTER_HINTS: Record<ClickAction, string> = {
-  draft: 'Enter Add to draft',
-  send: 'Enter Send',
-  attach: 'Enter Attach',
-  copy: 'Enter Copy',
-};
+const CLICK_ACTIONS: ClickAction[] = ['draft', 'send', 'attach', 'copy'];
 
 function McpSlashPaletteApp() {
   const [sources, setSources] = useState<SlashSource[]>([]);
   const [commands, setCommands] = useState<SlashCommand[]>([]);
   const [prefs, setPrefs] = useState<SlashMenuPreferences>(EMPTY_PREFERENCES);
+  const [locale, setLocale] = useState<Locale>(() => loadLocale());
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [statusMsg, setStatusMsg] = useState('');
@@ -44,7 +41,7 @@ function McpSlashPaletteApp() {
   const [clickAction, setClickAction] = useState<ClickAction>(() => {
     try {
       const saved = localStorage.getItem(MODE_KEY) as ClickAction | null;
-      return saved && saved in MODE_LABELS ? saved : 'draft';
+      return saved && CLICK_ACTIONS.includes(saved) ? saved : 'draft';
     } catch {
       return 'draft';
     }
@@ -57,11 +54,19 @@ function McpSlashPaletteApp() {
   const menuRef = useRef<SlashMenuHandle>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const t = getMessages(locale);
+
   const applyPayload = useCallback((payload: CatalogPayload | undefined) => {
     if (!payload) return;
     if (Array.isArray(payload.sources)) setSources(payload.sources);
     if (Array.isArray(payload.commands)) setCommands(payload.commands);
-    if (payload.preferences) setPrefs(payload.preferences);
+    if (payload.preferences) {
+      setPrefs(payload.preferences);
+      if (isLocale(payload.preferences.language)) {
+        setLocale(payload.preferences.language);
+        saveLocale(payload.preferences.language);
+      }
+    }
     if (typeof payload.initialQuery === 'string' && payload.initialQuery) {
       setQuery(payload.initialQuery);
     }
@@ -128,6 +133,13 @@ function McpSlashPaletteApp() {
       .catch(() => {});
   }, []);
 
+  const toggleLocale = useCallback(() => {
+    const next: Locale = locale === 'en' ? 'zh' : 'en';
+    setLocale(next);
+    saveLocale(next);
+    handlePrefsChange({ ...prefs, language: next });
+  }, [locale, prefs, handlePrefsChange]);
+
   const handleRefresh = useCallback(async () => {
     if (!appRef.current) return;
     setLoading(true);
@@ -137,12 +149,12 @@ function McpSlashPaletteApp() {
         arguments: {},
       });
       applyPayload(res.structuredContent as CatalogPayload | undefined);
-      showToast('Catalog refreshed');
+      showToast(t.catalogRefreshed);
     } catch {
       setLoading(false);
-      showToast('Refresh failed');
+      showToast(t.refreshFailed);
     }
-  }, [applyPayload, showToast]);
+  }, [applyPayload, showToast, t]);
 
   const deliver = useCallback(
     async (mode: Exclude<ClickAction, 'draft'>, text: string, desc = ''): Promise<boolean> => {
@@ -150,25 +162,25 @@ function McpSlashPaletteApp() {
       try {
         if (mode === 'send' && canMessage && app) {
           await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] });
-          showToast(`Sent ${text}`);
+          showToast(t.sentToast(text));
           return true;
         }
         if (mode === 'attach' && canContext && app) {
           await app.updateModelContext({
             content: [{ type: 'text', text: `User selected command ${text}${desc ? ` (${desc})` : ''} from Slash Palette.` }],
           });
-          showToast(`Attached ${text} to next message`);
+          showToast(t.attachedToast(text));
           return true;
         }
         await navigator.clipboard?.writeText(text);
-        showToast(`Copied ${text}`);
+        showToast(t.copiedToast(text));
         return true;
       } catch {
-        showToast(`Action failed — you can type ${text} manually`);
+        showToast(t.actionFailedToast(text));
         return false;
       }
     },
-    [canMessage, canContext, showToast]
+    [canMessage, canContext, showToast, t]
   );
 
   const handleSelect = useCallback(
@@ -176,7 +188,7 @@ function McpSlashPaletteApp() {
       if (clickAction === 'draft') {
         setDraftCommands((prev) => {
           if (prev.some((item) => item.id === cmd.id)) {
-            showToast(`${cmd.raw} is already in draft`);
+            showToast(t.alreadyInDraftToast(cmd.raw));
             return prev;
           }
           return [...prev, cmd];
@@ -186,7 +198,7 @@ function McpSlashPaletteApp() {
       }
       await deliver(clickAction, cmd.raw, cmd.desc);
     },
-    [clickAction, deliver, showToast]
+    [clickAction, deliver, showToast, t]
   );
 
   const removeDraftCommand = useCallback((cmdId: string) => {
@@ -198,12 +210,12 @@ function McpSlashPaletteApp() {
       if (query) setQuery('');
       const ok = menuRef.current?.focusCommand(cmd.id);
       if (ok) {
-        showToast(`Located ${cmd.raw}`);
+        showToast(t.locatedToast(cmd.raw));
       } else {
-        showToast(`${cmd.raw} source is hidden or missing`);
+        showToast(t.sourceHiddenToast(cmd.raw));
       }
     },
-    [query, showToast]
+    [query, showToast, t]
   );
 
   const hasDraft = draftCommands.length > 0 || draftNote.trim().length > 0;
@@ -242,8 +254,8 @@ function McpSlashPaletteApp() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => menuRef.current?.handleKeyDown(e)}
-            placeholder="Search plugins or commands (e.g. plan, review, debug)..."
-            aria-label="Search commands"
+            placeholder={t.searchPlaceholder}
+            aria-label={t.searchAriaLabel}
           />
           {query && (
             <button
@@ -254,7 +266,7 @@ function McpSlashPaletteApp() {
                 setQuery('');
                 inputRef.current?.focus();
               }}
-              aria-label="Clear search"
+              aria-label={t.clearSearchAriaLabel}
             >
               ✕
             </button>
@@ -264,9 +276,18 @@ function McpSlashPaletteApp() {
           type="button"
           className="mcp-icon-btn"
           onClick={handleRefresh}
-          title="Rescan local plugins and skills"
+          title={t.refreshTitle}
         >
-          ↻ Refresh
+          {t.refreshBtn}
+        </button>
+        <button
+          type="button"
+          className="mcp-icon-btn"
+          onClick={toggleLocale}
+          title={t.langToggleTitle}
+          aria-label={t.langToggleTitle}
+        >
+          {t.langToggleLabel}
         </button>
       </div>
 
@@ -275,16 +296,16 @@ function McpSlashPaletteApp() {
           className="mcp-mode-select"
           value={clickAction}
           onChange={(e) => changeMode(e.target.value as ClickAction)}
-          aria-label="Click action"
+          aria-label={t.clickActionAriaLabel}
         >
-          {(Object.keys(MODE_LABELS) as ClickAction[]).map((m) => (
+          {CLICK_ACTIONS.map((m) => (
             <option key={m} value={m}>
-              {MODE_LABELS[m]}
+              {t.modeLabels[m]}
             </option>
           ))}
         </select>
         <span className="mcp-toast">
-          {loading ? 'Scanning local plugins...' : statusMsg}
+          {loading ? t.scanningPlugins : statusMsg}
         </span>
       </div>
 
@@ -299,7 +320,8 @@ function McpSlashPaletteApp() {
           onPreferencesChange={handlePrefsChange}
           onSelect={handleSelect}
           onClose={() => setQuery('')}
-          enterHint={ENTER_HINTS[clickAction]}
+          enterHint={t.enterHints[clickAction]}
+          locale={locale}
         />
       </div>
 
@@ -307,7 +329,7 @@ function McpSlashPaletteApp() {
         <div className="mcp-draft-bar">
           <div className="mcp-draft-composer">
             {draftCommands.length > 0 && (
-              <div className="mcp-draft-chips" aria-label="Selected commands">
+              <div className="mcp-draft-chips" aria-label={t.selectedCommandsAriaLabel}>
                 {draftCommands.map((cmd) => (
                   <span key={cmd.id} className="mcp-draft-chip" title={cmd.desc}>
                     <span className="mcp-draft-chip-label">{cmd.raw}</span>
@@ -316,8 +338,8 @@ function McpSlashPaletteApp() {
                         type="button"
                         className="mcp-chip-btn"
                         onClick={() => locateDraftCommand(cmd)}
-                        title="Locate in list"
-                        aria-label={`Locate ${cmd.raw}`}
+                        title={t.locateInListTitle}
+                        aria-label={t.locateAriaLabel(cmd.raw)}
                       >
                         ⌖
                       </button>
@@ -325,8 +347,8 @@ function McpSlashPaletteApp() {
                         type="button"
                         className="mcp-chip-btn mcp-chip-del"
                         onClick={() => removeDraftCommand(cmd.id)}
-                        title="Remove from draft"
-                        aria-label={`Remove ${cmd.raw}`}
+                        title={t.removeFromDraftTitle}
+                        aria-label={t.removeAriaLabel(cmd.raw)}
                       >
                         ✕
                       </button>
@@ -354,10 +376,10 @@ function McpSlashPaletteApp() {
               }}
               placeholder={
                 draftCommands.length > 0
-                  ? 'Add arguments or notes, then press Ctrl+Enter to send (Backspace removes last command)'
-                  : 'Click multiple commands to compose a prompt, then press Ctrl+Enter to send'
+                  ? t.draftPlaceholderWithCmds
+                  : t.draftPlaceholderEmpty
               }
-              aria-label="Command draft"
+              aria-label={t.draftAriaLabel}
             />
           </div>
           <div className="mcp-draft-actions">
@@ -370,7 +392,7 @@ function McpSlashPaletteApp() {
                   setDraftNote('');
                 }}
               >
-                Clear
+                {t.clearBtn}
               </button>
             )}
             <button
@@ -379,7 +401,7 @@ function McpSlashPaletteApp() {
               disabled={!hasDraft}
               onClick={() => void sendDraft()}
             >
-              Send
+              {t.sendBtn}
             </button>
           </div>
         </div>

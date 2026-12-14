@@ -1,3 +1,4 @@
+import { isLocale } from './i18n';
 import type {
   NavItem,
   SlashCommand,
@@ -212,6 +213,11 @@ export function loadPreferences(
         parsed.recentUsage && typeof parsed.recentUsage === 'object'
           ? parsed.recentUsage
           : fallback.recentUsage,
+      ...(isLocale(parsed.language)
+        ? { language: parsed.language }
+        : fallback.language
+          ? { language: fallback.language }
+          : {}),
     };
   } catch {
     return fallback;

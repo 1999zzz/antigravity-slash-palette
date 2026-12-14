@@ -1,4 +1,10 @@
 import { useRef, useState } from 'react';
+import {
+  getMessages,
+  loadLocale,
+  saveLocale,
+  type Locale,
+} from './i18n';
 import { SlashMenu, type SlashMenuHandle } from './SlashMenu';
 import {
   DEFAULT_DEMO_PREFS,
@@ -17,7 +23,11 @@ export function App() {
   const [prefs, setPrefs] = useState<SlashMenuPreferences>(() =>
     loadPreferences(DEMO_STORAGE_KEY, DEFAULT_DEMO_PREFS)
   );
+  const [locale, setLocale] = useState<Locale>(
+    () => prefs.language ?? loadLocale()
+  );
   const menuRef = useRef<SlashMenuHandle>(null);
+  const t = getMessages(locale);
 
   const query = inputValue.startsWith('/') ? inputValue.slice(1) : '';
 
@@ -37,6 +47,13 @@ export function App() {
     savePreferences(DEMO_STORAGE_KEY, next);
   };
 
+  const toggleLocale = () => {
+    const next: Locale = locale === 'en' ? 'zh' : 'en';
+    setLocale(next);
+    saveLocale(next);
+    handlePrefsChange({ ...prefs, language: next });
+  };
+
   return (
     <main
       style={{
@@ -52,6 +69,26 @@ export function App() {
       }}
     >
       <div style={{ width: '100%', maxWidth: 640, position: 'relative' }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+          <button
+            type="button"
+            onClick={toggleLocale}
+            title={t.langToggleTitle}
+            aria-label={t.langToggleTitle}
+            style={{
+              padding: '4px 10px',
+              borderRadius: 6,
+              border: '1px solid #2e2e34',
+              background: '#18181b',
+              color: '#a1a1aa',
+              fontSize: 12,
+              cursor: 'pointer',
+            }}
+          >
+            {t.langToggleLabel}
+          </button>
+        </div>
+
         {lastSelected && (
           <div
             style={{
@@ -64,7 +101,7 @@ export function App() {
               color: '#a1a1aa',
             }}
           >
-            Inserted command: <code style={{ color: '#f4f4f5' }}>{lastSelected.raw}</code>
+            {t.demoInsertedCommand} <code style={{ color: '#f4f4f5' }}>{lastSelected.raw}</code>
           </div>
         )}
 
@@ -80,6 +117,7 @@ export function App() {
               onPreferencesChange={handlePrefsChange}
               onSelect={handleSelect}
               onClose={() => setOpen(false)}
+              locale={locale}
             />
           </div>
         )}
@@ -89,8 +127,8 @@ export function App() {
           value={inputValue}
           onChange={(e) => handleInputChange(e.target.value)}
           onKeyDown={(e) => menuRef.current?.handleKeyDown(e)}
-          placeholder="Type / to open the slash command palette, or type keywords to search..."
-          aria-label="Chat input"
+          placeholder={t.demoInputPlaceholder}
+          aria-label={t.demoInputAriaLabel}
           style={{
             width: '100%',
             padding: '12px 14px',

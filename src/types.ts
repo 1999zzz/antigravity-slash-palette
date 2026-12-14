@@ -1,3 +1,5 @@
+import type { Locale } from './i18n';
+
 export interface SlashSource {
   id: string;
   name: string;
@@ -25,6 +27,7 @@ export interface SlashMenuPreferences {
   pinnedCommands: string[];
   hiddenSources: string[];
   recentUsage: Record<string, UsageEntry>;
+  language?: Locale;
 }
 
 export type FocusPane = 'left' | 'right';

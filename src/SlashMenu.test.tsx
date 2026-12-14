@@ -261,4 +261,45 @@ describe('SlashMenu', () => {
     const option = screen.getByRole('option', { selected: true });
     expect(within(option).getByText('inspect_trace')).toBeInTheDocument();
   });
+
+  it('renders localized Chinese UI strings when locale or preferences.language is zh', () => {
+    const prefs: SlashMenuPreferences = {
+      ...EMPTY_PREFERENCES,
+      hiddenSources: ['demo-mcp'],
+      language: 'zh',
+    };
+    const { rerender } = render(
+      <SlashMenu
+        open
+        query=""
+        sources={SOURCES}
+        commands={COMMANDS}
+        preferences={prefs}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('tab', { name: /常用/ })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /内置/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /已隐藏 \(1\)/ })).toBeInTheDocument();
+    expect(screen.getByText(/Enter 选择/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Ponytail/ }));
+    expect(screen.getByRole('button', { name: '隐藏来源' })).toBeInTheDocument();
+
+    rerender(
+      <SlashMenu
+        open
+        query="review"
+        sources={SOURCES}
+        commands={COMMANDS}
+        preferences={prefs}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.getByText(/搜索 “review” · 1 个匹配/)).toBeInTheDocument();
+    expect(screen.getByText('清空输入以浏览')).toBeInTheDocument();
+  });
 });

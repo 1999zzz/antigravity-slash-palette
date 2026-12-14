@@ -201,7 +201,7 @@ function scanLocalCatalog() {
 
 function loadPrefs() {
   const data = safeReadJson(PREFS_PATH);
-  return {
+  const prefs = {
     pinnedCommands: Array.isArray(data?.pinnedCommands) ? data.pinnedCommands : [],
     hiddenSources: Array.isArray(data?.hiddenSources) ? data.hiddenSources : [],
     recentUsage:
@@ -209,6 +209,10 @@ function loadPrefs() {
         ? data.recentUsage
         : {},
   };
+  if (data?.language === 'en' || data?.language === 'zh') {
+    prefs.language = data.language;
+  }
+  return prefs;
 }
 
 function savePrefs(input) {
@@ -224,6 +228,9 @@ function savePrefs(input) {
         ? input.recentUsage
         : {},
   };
+  if (input?.language === 'en' || input?.language === 'zh') {
+    next.language = input.language;
+  }
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const tmp = `${PREFS_PATH}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8');
@@ -262,6 +269,7 @@ const TOOLS = [
         pinnedCommands: { type: 'array', items: { type: 'string' } },
         hiddenSources: { type: 'array', items: { type: 'string' } },
         recentUsage: { type: 'object' },
+        language: { type: 'string', enum: ['en', 'zh'] },
       },
     },
     _meta: { ui: { visibility: ['app'] } },

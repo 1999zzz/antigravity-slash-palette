@@ -9,6 +9,11 @@ import {
   useState,
 } from 'react';
 import {
+  getMessages,
+  type I18nMessages,
+  type Locale,
+} from './i18n';
+import {
   FREQUENT_NAV_ID,
   getDefaultNavId,
   getFrequentCommands,
@@ -48,27 +53,42 @@ export interface SlashMenuProps {
   onSelect: (command: SlashCommand) => void;
   onClose: () => void;
   enterHint?: string;
+  locale?: Locale;
   className?: string;
 }
 
 const DEFAULT_STORAGE_KEY = 'antigravity.slashMenu.prefs';
 const HOVER_DEBOUNCE_MS = 60;
 
+function getSourceDisplayName(
+  id: string,
+  fallbackName: string,
+  t: I18nMessages
+): string {
+  if (id === FREQUENT_NAV_ID) return t.frequent;
+  return t.sourceNames[id] ?? fallbackName;
+}
+
 function DetailPane({
   cmd,
   source,
   pinned,
+  t,
 }: {
   cmd?: SlashCommand;
   source?: SlashSource;
   pinned: boolean;
+  t: I18nMessages;
 }) {
   if (!cmd) return null;
+  const sourceName = source
+    ? getSourceDisplayName(source.id, source.name, t)
+    : getSourceDisplayName(cmd.source, cmd.source, t);
   return (
-    <aside className="sm-detail" aria-label="Command details">
+    <aside className="sm-detail" aria-label={t.commandDetailsAriaLabel}>
       <div className="sm-detail-meta">
-        {source?.icon ?? '•'} {source?.name ?? cmd.source}
-        {pinned ? ' · ★ Pinned' : ''}
+        {source?.icon ?? '•'} {sourceName}
+        {pinned ? t.pinnedBadge : ''}
       </div>
       <p className="sm-detail-desc">{cmd.desc}</p>
     </aside>
@@ -87,7 +107,8 @@ export const SlashMenu = forwardRef<SlashMenuHandle, SlashMenuProps>(
       storageKey = DEFAULT_STORAGE_KEY,
       onSelect,
       onClose,
-      enterHint = 'Enter Select',
+      enterHint,
+      locale,
       className,
     },
     ref
@@ -96,6 +117,11 @@ export const SlashMenu = forwardRef<SlashMenuHandle, SlashMenuProps>(
       () => loadPreferences(storageKey)
     );
     const prefs = preferences ?? internalPrefs;
+    const t = useMemo(
+      () => getMessages(locale ?? prefs.language ?? 'en'),
+      [locale, prefs.language]
+    );
+    const resolvedEnterHint = enterHint ?? t.defaultEnterHint;
 
     const updatePrefs = useCallback(
       (updater: (prev: SlashMenuPreferences) => SlashMenuPreferences) => {
@@ -445,7 +471,7 @@ export const SlashMenu = forwardRef<SlashMenuHandle, SlashMenuProps>(
       <div
         ref={rootRef}
         role="dialog"
-        aria-label="Slash command palette"
+        aria-label={t.paletteAriaLabel}
         className={`sm-root${className ? ` ${className}` : ''}`}
         style={
           edgeOffset.x !== 0 || edgeOffset.y !== 0
@@ -456,17 +482,14 @@ export const SlashMenu = forwardRef<SlashMenuHandle, SlashMenuProps>(
         {isSearchMode ? (
           <>
             <div className="sm-search-header">
-              <span>
-                Search “<strong>{trimmedQuery}</strong>” · {currentCommands.length}{' '}
-                {currentCommands.length === 1 ? 'match' : 'matches'}
-              </span>
-              <span>Clear input to browse</span>
+              <span>{t.searchSummary(trimmedQuery, currentCommands.length)}</span>
+              <span>{t.clearInputToBrowse}</span>
             </div>
             <div className="sm-split">
             <div className="sm-cmd-list sm-scroll" role="listbox">
               {currentCommands.length === 0 ? (
                 <div className="sm-empty">
-                  No matching commands found. Try another keyword.
+                  {t.noMatchingCommands}
                 </div>
               ) : (
                 currentCommands.map((cmd, idx) => {
@@ -488,14 +511,14 @@ export const SlashMenu = forwardRef<SlashMenuHandle, SlashMenuProps>(
                             {stripCommandPrefix(cmd, src?.prefix)}
                           </span>
                           <span className="sm-source-pill">
-                            {src?.icon ?? '•'} {src?.name ?? cmd.source}
+                            {src?.icon ?? '•'} {src ? getSourceDisplayName(src.id, src.name, t) : cmd.source}
                           </span>
                         </div>
                         <p className="sm-cmd-desc">{cmd.desc}</p>
                       </div>
                       <button
                         type="button"
-                        aria-label={isPinned ? 'Unpin command' : 'Pin to Frequent'}
+                        aria-label={isPinned ? t.unpinCommand : t.pinCommand}
                         data-pinned={isPinned}
                         className="sm-pin-btn"
                         onClick={(e) => {
@@ -510,12 +533,12 @@ export const SlashMenu = forwardRef<SlashMenuHandle, SlashMenuProps>(
                 })
               )}
             </div>
-            <DetailPane cmd={highlightedCmd} source={highlightedCmd ? sourceMap.get(highlightedCmd.source) : undefined} pinned={highlightedCmd ? prefs.pinnedCommands.includes(highlightedCmd.id) : false} />
+            <DetailPane cmd={highlightedCmd} source={highlightedCmd ? sourceMap.get(highlightedCmd.source) : undefined} pinned={highlightedCmd ? prefs.pinnedCommands.includes(highlightedCmd.id) : false} t={t} />
             </div>
           </>
         ) : (
           <div className="sm-body">
-            <aside className="sm-left" aria-label="Command sources">
+            <aside className="sm-left" aria-label={t.commandSourcesAriaLabel}>
               <div className="sm-nav-list sm-scroll" role="tablist">
                 {navItems.map((item) => {
                   const isActive = item.id === activeNav;
@@ -538,7 +561,9 @@ export const SlashMenu = forwardRef<SlashMenuHandle, SlashMenuProps>(
                     >
                       <span className="sm-nav-label">
                         <span>{item.icon}</span>
-                        <span className="sm-nav-name">{item.name}</span>
+                        <span className="sm-nav-name">
+                          {getSourceDisplayName(item.id, item.name, t)}
+                        </span>
                       </span>
                       <span className="sm-nav-count">{item.count}</span>
                     </button>
@@ -553,7 +578,7 @@ export const SlashMenu = forwardRef<SlashMenuHandle, SlashMenuProps>(
                     className="sm-hidden-toggle"
                     onClick={() => setShowHiddenDrawer((v) => !v)}
                   >
-                    <span>Hidden ({hiddenSourceMetas.length})</span>
+                    <span>{t.hiddenCount(hiddenSourceMetas.length)}</span>
                     <span>{showHiddenDrawer ? '▾' : '▸'}</span>
                   </button>
                   {showHiddenDrawer && (
@@ -561,14 +586,14 @@ export const SlashMenu = forwardRef<SlashMenuHandle, SlashMenuProps>(
                       {hiddenSourceMetas.map((src) => (
                         <div key={src.id} className="sm-hidden-row">
                           <span className="sm-nav-name">
-                            {src.icon ?? '•'} {src.name}
+                            {src.icon ?? '•'} {getSourceDisplayName(src.id, src.name, t)}
                           </span>
                           <button
                             type="button"
                             className="sm-restore-btn"
                             onClick={() => restoreSource(src.id)}
                           >
-                            Restore
+                            {t.restoreBtn}
                           </button>
                         </div>
                       ))}
@@ -578,10 +603,13 @@ export const SlashMenu = forwardRef<SlashMenuHandle, SlashMenuProps>(
               )}
             </aside>
 
-            <section className="sm-right" aria-label="Command list">
+            <section className="sm-right" aria-label={t.commandListAriaLabel}>
               <div className="sm-right-header">
                 <span>
-                  {activeNavItem?.icon} {activeNavItem?.name}
+                  {activeNavItem?.icon}{' '}
+                  {activeNavItem
+                    ? getSourceDisplayName(activeNavItem.id, activeNavItem.name, t)
+                    : ''}
                 </span>
                 {activeNavItem?.hideable && (
                   <button
@@ -589,7 +617,7 @@ export const SlashMenu = forwardRef<SlashMenuHandle, SlashMenuProps>(
                     className="sm-hide-source-btn"
                     onClick={() => hideSource(activeNavItem.id)}
                   >
-                    Hide source
+                    {t.hideSourceBtn}
                   </button>
                 )}
               </div>
@@ -599,8 +627,8 @@ export const SlashMenu = forwardRef<SlashMenuHandle, SlashMenuProps>(
                 {currentCommands.length === 0 ? (
                   <div className="sm-empty">
                     {activeNav === FREQUENT_NAV_ID
-                      ? 'No frequent commands yet. Click ☆ on any command to pin it.'
-                      : 'No commands in this source.'}
+                      ? t.noFrequentCommands
+                      : t.noSourceCommands}
                   </div>
                 ) : (
                   currentCommands.map((cmd, idx) => {
@@ -629,7 +657,7 @@ export const SlashMenu = forwardRef<SlashMenuHandle, SlashMenuProps>(
                             <span className="sm-cmd-name">{displayLabel}</span>
                             {activeNav === FREQUENT_NAV_ID && src && (
                               <span className="sm-source-pill">
-                                {src.icon ?? '•'} {src.name}
+                                {src.icon ?? '•'} {getSourceDisplayName(src.id, src.name, t)}
                               </span>
                             )}
                           </div>
@@ -637,7 +665,7 @@ export const SlashMenu = forwardRef<SlashMenuHandle, SlashMenuProps>(
                         </div>
                         <button
                           type="button"
-                          aria-label={isPinned ? 'Unpin command' : 'Pin to Frequent'}
+                          aria-label={isPinned ? t.unpinCommand : t.pinCommand}
                           data-pinned={isPinned}
                           className="sm-pin-btn"
                           onClick={(e) => {
@@ -652,7 +680,7 @@ export const SlashMenu = forwardRef<SlashMenuHandle, SlashMenuProps>(
                   })
                 )}
               </div>
-              <DetailPane cmd={highlightedCmd} source={highlightedCmd ? sourceMap.get(highlightedCmd.source) : undefined} pinned={highlightedCmd ? prefs.pinnedCommands.includes(highlightedCmd.id) : false} />
+              <DetailPane cmd={highlightedCmd} source={highlightedCmd ? sourceMap.get(highlightedCmd.source) : undefined} pinned={highlightedCmd ? prefs.pinnedCommands.includes(highlightedCmd.id) : false} t={t} />
               </div>
             </section>
           </div>
@@ -663,7 +691,7 @@ export const SlashMenu = forwardRef<SlashMenuHandle, SlashMenuProps>(
             {highlightedCmd ? highlightedCmd.raw : ''}
           </span>
           <span className="sm-hints">
-            ↑↓ Navigate · ←→ / Tab Switch pane · {enterHint} · Esc Close
+            {t.footerHints(resolvedEnterHint)}
           </span>
         </footer>
       </div>
